@@ -1,5 +1,6 @@
 # Environment variables — never commit real secrets
 .env
+**/.env
 
 # OS artifacts
 .DS_Store
@@ -11,5 +12,10 @@ Thumbs.db
 *.swp
 *.swo
 
-# Logs
+# Logs and local backups
 *.log
+*.tar
+*.tgz
+
+# SELinux build artifacts
+*.mod

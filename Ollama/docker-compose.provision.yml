@@ -1,0 +1,30 @@
+# Provisioning override — ONLINE phase, first install and updates only.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.provision.yml up -d
+#
+# This temporarily gives the containers outbound internet access so images
+# and models can be downloaded, and publishes the UI on localhost only so
+# the first (administrator) account can be created before the stack goes
+# offline. When provisioning is done, stop the stack and start it again
+# WITHOUT this file:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.provision.yml down
+#   docker compose up -d
+#
+# The down/up cycle matters: Docker cannot change an existing network from
+# external to internal, so the network must be recreated. Named volumes
+# (models, Open WebUI data) are preserved.
+
+services:
+  open-webui:
+    ports:
+      # Localhost only, never the LAN. Remove by dropping this override.
+      - "127.0.0.1:3000:8080"
+    environment:
+      # Allow first-run downloads (for example the embedding model).
+      OFFLINE_MODE: "False"
+
+networks:
+  ollama-net:
+    # Overrides internal: true from docker-compose.yml for provisioning.
+    internal: false

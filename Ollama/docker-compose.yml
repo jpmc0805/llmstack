@@ -1,20 +1,37 @@
+# Offline runtime (default).
+#
+# Images and models must be downloaded first with the provisioning override:
+#   docker compose -f docker-compose.yml -f docker-compose.provision.yml up -d
+# See README.md. Do not add a ports: mapping here: the UI is reached from the
+# host through the static bridge address, and ollama-net has no route out.
+
 services:
   ollama:
-    image: ollama/ollama:latest
+    # Pinned by tag and digest for reproducible deployments. Update both
+    # deliberately, after testing, instead of tracking latest.
+    image: ollama/ollama:0.40.22@sha256:d7edb5650ebf7affccf385e66c64dd65c73bb4d49b8d56f9d1250f5873ffcc06
     container_name: ollama
     restart: unless-stopped
     gpus: all
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 512
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
     environment:
-      # Disable telemetry and analytics
-      - DO_NOT_TRACK=1
-      - SCARF_NO_ANALYTICS=1
-      - OLLAMA_TELEMETRY=false
-      - OLLAMA_NO_CLOUD=true
-      - OLLAMA_NOPRUNE=false
-      - OLLAMA_HOST=0.0.0.0:11434
-      # Force exclusive GPU usage — no CPU offload
-      - OLLAMA_GPU_OVERHEAD=0
+      DO_NOT_TRACK: "1"
+      SCARF_NO_ANALYTICS: "1"
+      # Disable Ollama cloud models and web search features.
+      OLLAMA_NO_CLOUD: "1"
+      # Listen on the container network only. No host port is published, but
+      # the Ollama API has no authentication of its own: keep it that way.
+      OLLAMA_HOST: 0.0.0.0:11434
 
     volumes:
       - ollama-data:/root/.ollama
@@ -31,26 +48,44 @@ services:
         ipv4_address: 192.168.200.10
 
   open-webui:
-    image: ghcr.io/open-webui/open-webui:v0.9.2
+    image: ghcr.io/open-webui/open-webui:v0.14.0@sha256:91698f9fdb11b70a07db780f95a1d4dd06ffdfa36a0830424bb0ff4312e12c10
     container_name: open-webui
     restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 512
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
-    ports:
-      - "3000:8080"
-
+    # No ports: mapping. Access from the host browser at
+    # http://192.168.200.20:8080 through the internal bridge.
     environment:
-      - OLLAMA_BASE_URL=http://ollama:11434
-      # Disable features that require internet
-      - ENABLE_COMMUNITY_SHARING=False
-      - ENABLE_MESSAGE_RATING=False
-      - ENABLE_LOGIN_FORM=True
-      # Disable telemetry and analytics
-      - DO_NOT_TRACK=1
-      - SCARF_NO_ANALYTICS=1
-      # Offline mode — disables update checks and external calls
-      - OFFLINE_MODE=True
-      # Secret key for session signing — set in .env (never hardcode)
-      - WEBUI_SECRET_KEY=${WEBUI_SECRET_KEY}
+      OLLAMA_BASE_URL: http://ollama:11434
+      ENABLE_COMMUNITY_SHARING: "False"
+      ENABLE_MESSAGE_RATING: "False"
+      ENABLE_LOGIN_FORM: "True"
+      # The first account created on a fresh install becomes administrator
+      # even with signup disabled; create it during provisioning, from
+      # localhost only. Later signups stay closed and default to pending.
+      ENABLE_SIGNUP: "False"
+      DEFAULT_USER_ROLE: pending
+      ENABLE_PASSWORD_VALIDATION: "True"
+      # Configuration comes from this file on every start; changes made in
+      # the Settings UI do not persist across restarts.
+      ENABLE_PERSISTENT_CONFIG: "False"
+      DO_NOT_TRACK: "1"
+      SCARF_NO_ANALYTICS: "1"
+      # Disables update checks and automatic model downloads. The network
+      # isolation below is what actually blocks outbound traffic.
+      OFFLINE_MODE: "True"
+      # Required: Compose fails instead of starting with an empty secret.
+      # Set it in Ollama/.env (see ../.env.example); never hardcode it here.
+      WEBUI_SECRET_KEY: ${WEBUI_SECRET_KEY:?Set WEBUI_SECRET_KEY in Ollama/.env}
 
     volumes:
       - open-webui-data:/app/backend/data
@@ -73,6 +108,8 @@ volumes:
 networks:
   ollama-net:
     name: ollama-net
+    # Air-gapped runtime: no NAT, no route to the LAN or the internet.
+    internal: true
     ipam:
       driver: default
       config:
